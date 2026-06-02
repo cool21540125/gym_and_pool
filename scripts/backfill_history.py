@@ -34,6 +34,7 @@ NAME_MAP = {
     "朝馬運動中心": "朝馬運動中心",
     "南屯運動中心": "南屯運動中心",
     "北區運動中心": "北區運動中心",
+    "長春運動中心": "長春運動中心",
 }
 
 # 來源欄位 -> (子設施名, venue_type)
@@ -62,14 +63,19 @@ def main() -> None:
     conn = sqlite3.connect(DB_PATH)
     conn.executescript(_SCHEMA)
 
-    # 冪等保護: 已存在 2026-06-01 之前的資料 = backfill 已跑過 (live 最早 06-02)
-    sentinel = conn.execute(
-        "SELECT COUNT(*) FROM observations WHERE scraped_at < '2026-06-01'"
-    ).fetchone()[0]
-    if sentinel:
-        print(f"[abort] 偵測到 {sentinel} 筆早於 06-01 的資料, backfill 應已執行過, 不重複匯入.")
-        conn.close()
-        return
+    # 逐館冪等保護: 某館已有 2026-06-01 前的資料 = 已 backfill 過 (live 最早 06-02), 跳過該館.
+    # 可重複執行, 只補尚未匯入的場館.
+    skip_prefixes = set()
+    for prefix in NAME_MAP.values():
+        done = conn.execute(
+            "SELECT COUNT(*) FROM observations "
+            "WHERE venue_name LIKE ? AND scraped_at < '2026-06-01'",
+            (f"{prefix} - %",),
+        ).fetchone()[0]
+        if done:
+            skip_prefixes.add(prefix)
+    if skip_prefixes:
+        print(f"[skip] 已匯入過, 跳過: {', '.join(sorted(skip_prefixes))}")
 
     resp = httpx.get(CSV_URL, timeout=60, follow_redirects=True)
     resp.raise_for_status()
@@ -81,10 +87,12 @@ def main() -> None:
         center = r["center"]
         if center not in NAME_MAP:
             continue
+        prefix = NAME_MAP[center]
+        if prefix in skip_prefixes:
+            continue
         if r["timestamp"] > CUTOFF_LOCAL:
             continue
         scraped_at = _to_utc_iso(r["timestamp"])
-        prefix = NAME_MAP[center]
         for col, (suffix, vtype) in METRICS.items():
             count = _num(r[col])
             if count is None:
