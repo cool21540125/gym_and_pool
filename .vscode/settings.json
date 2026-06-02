@@ -1,0 +1,17 @@
+{
+    "files.exclude": {
+        "**/.venv/": true,
+        "**/.pytest_cache/": true,
+        "**/__pycache__": true,
+        ".hypothesis": true
+    },
+    "python.testing.pytestArgs": [
+        "."
+    ],
+    "python.analysis.extraPaths": [
+        "./etl"
+    ],
+    "python.terminal.activateEnvironment": false,
+    "python.testing.unittestEnabled": false,
+    "python.testing.pytestEnabled": true
+}
